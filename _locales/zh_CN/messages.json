@@ -127,5 +127,26 @@
   },
   "database_none": {
     "message": "无"
+  },
+  "save_to_av_database_label": {
+    "message": "收藏数据库"
+  },
+  "save_to_av": {
+    "message": "收藏到数据库"
+  },
+  "save_to_av_title": {
+    "message": "收藏网页到数据库"
+  },
+  "save_to_av_confirm": {
+    "message": "保存"
+  },
+  "save_to_av_no_database": {
+    "message": "请先选择一个收藏数据库"
+  },
+  "save_to_av_success": {
+    "message": "收藏成功！"
+  },
+  "save_to_av_error": {
+    "message": "保存失败："
   }
 }

@@ -130,11 +130,48 @@ document.addEventListener('DOMContentLoaded', () => {
             const dbID = e.target.getAttribute('data-id')
             const dbName = e.target.textContent
             databaseDisplay.textContent = dbName
+            databaseDisplay.dataset.selectedId = dbID
             chrome.storage.sync.set({
                 selectedDatabaseID: dbID,
                 selectedDatabaseName: dbName,
             })
             document.getElementById('databaseMenu').classList.remove('open')
+        }
+    })
+
+    // 收藏功能的数据库选择器
+    const saveToAVDatabaseDisplay = document.getElementById('saveToAVDatabaseDisplay')
+    const saveToAVDatabaseInput = document.getElementById('saveToAVDatabaseInput')
+    const saveToAVDatabaseOptions = document.getElementById('saveToAVDatabaseOptions')
+
+    saveToAVDatabaseDisplay.addEventListener('click', () => {
+        const menu = document.getElementById('saveToAVDatabaseMenu')
+        const isOpen = menu.classList.contains('open')
+        closeAllDropdowns()
+        if (!isOpen) {
+            menu.classList.add('open')
+            saveToAVDatabaseInput.focus()
+        }
+    })
+
+    saveToAVDatabaseInput.addEventListener('input', () => {
+        chrome.storage.sync.set({
+            searchSaveToAVDatabaseKey: saveToAVDatabaseInput.value,
+        })
+        updateSaveToAVDatabaseSearch()
+    })
+
+    saveToAVDatabaseOptions.addEventListener('click', (e) => {
+        if (e.target.tagName === 'LI') {
+            const dbID = e.target.getAttribute('data-id')
+            const dbName = e.target.textContent
+            saveToAVDatabaseDisplay.textContent = dbName
+            saveToAVDatabaseDisplay.dataset.selectedId = dbID
+            chrome.storage.sync.set({
+                selectedSaveToAVDatabaseID: dbID,
+                selectedSaveToAVDatabaseName: dbName,
+            })
+            document.getElementById('saveToAVDatabaseMenu').classList.remove('open')
         }
     })
 
@@ -315,7 +352,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const sendElement = document.getElementById('send')
     sendElement.addEventListener('click', () => {
         chrome.tabs.query({currentWindow: true, active: true}, function (tabs) {
-            chrome.tabs.sendMessage(tabs[0].id, {func: "siyuanGetReadability", tabId: tabs[0].id});
+            if (tabs && tabs[0]) {
+                chrome.tabs.sendMessage(tabs[0].id, {func: "siyuanGetReadability", tabId: tabs[0].id}).catch(() => {
+                    document.getElementById('log').textContent = '请先刷新网页再试'
+                });
+            }
         });
     })
 
@@ -332,6 +373,9 @@ document.addEventListener('DOMContentLoaded', () => {
         searchDatabaseKey: '',
         selectedDatabaseID: '',
         selectedDatabaseName: '',
+        searchSaveToAVDatabaseKey: '',
+        selectedSaveToAVDatabaseID: '',
+        selectedSaveToAVDatabaseName: '',
         assets: true,
         dirsFirst: true,
         expOpenAfterClip: false,
@@ -380,6 +424,19 @@ document.addEventListener('DOMContentLoaded', () => {
         } else {
             databaseDisplay.textContent = chrome.i18n.getMessage('database_none') || 'None'
         }
+
+        // 初始化收藏数据库选择器
+        const saveToAVDatabaseInput = document.getElementById('saveToAVDatabaseInput')
+        const saveToAVDatabaseDisplay = document.getElementById('saveToAVDatabaseDisplay')
+        saveToAVDatabaseInput.value = items.searchSaveToAVDatabaseKey || ''
+        saveToAVDatabaseDisplay.dataset.selectedId = items.selectedSaveToAVDatabaseID
+        if (items.selectedSaveToAVDatabaseName) {
+            saveToAVDatabaseDisplay.textContent = items.selectedSaveToAVDatabaseName
+        } else {
+            saveToAVDatabaseDisplay.textContent = '无'
+        }
+        updateSaveToAVDatabaseSearch()
+
         expOpenAfterClipElement.checked = items.expOpenAfterClip
         expSpanElement.checked = items.expSpan
         expBoldElement.checked = items.expBold
@@ -642,6 +699,63 @@ const updateDatabaseSearch = () => {
     })
 }
 
+// 收藏功能的数据库搜索
+const updateSaveToAVDatabaseSearch = () => {
+    const ipElement = document.getElementById('ip')
+    const tokenElement = document.getElementById('token')
+    const databaseInput = document.getElementById('saveToAVDatabaseInput')
+    const databaseOptions = document.getElementById('saveToAVDatabaseOptions')
+    const databaseDisplay = document.getElementById('saveToAVDatabaseDisplay')
+
+    fetch(ipElement.value + '/api/av/searchAttributeView', {
+        method: 'POST',
+        headers: {
+            'Authorization': 'Token ' + tokenElement.value,
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+            avID: "",
+            keyword: databaseInput.value,
+        })
+    }).then((response) => {
+        if (response.status !== 200) {
+            return null
+        }
+        return response.json()
+    }).then((response) => {
+        if (!response || response.code !== 0) {
+            return
+        }
+
+        let optionsHTML = ''
+        if (!databaseInput.value.trim()) {
+            optionsHTML = `<li data-id="">无</li>`
+        }
+        let selectedName = '-- 选择数据库 --'
+        if (response.data && response.data.results) {
+            response.data.results.forEach(db => {
+                if (!db.avName) {
+                    return;
+                }
+
+                let selectedClass = ""
+                if (databaseDisplay.dataset.selectedId === db.avID) {
+                    selectedClass = "selected";
+                    selectedName = db.avName
+                }
+                optionsHTML += `<li ${selectedClass} data-id="${db.avID}">${escapeHtml(db.avName)}</li>`
+            })
+        }
+        databaseOptions.innerHTML = optionsHTML
+
+        if (selectedName !== '-- 选择数据库 --') {
+            databaseDisplay.textContent = selectedName
+        }
+    }).catch(e => {
+        console.error("SaveToAV Database search fetch error:", e)
+    })
+}
+
 const escapeHtml = (unsafe) => {
     if (unsafe == null) return ''
     const s = String(unsafe)
@@ -768,3 +882,474 @@ function closeAllDropdowns() {
         menu.classList.remove('open')
     })
 }
+
+// ==================== 收藏到数据库功能 ====================
+
+// 获取当前活动标签页的URL和标题
+async function getCurrentTabInfo() {
+    return new Promise((resolve, reject) => {
+        chrome.tabs.query({ currentWindow: true, active: true }, (tabs) => {
+            if (tabs && tabs.length > 0) {
+                resolve({
+                    url: tabs[0].url || '',
+                    title: tabs[0].title || '',
+                    favicon: tabs[0].favIconUrl || ''
+                })
+            } else {
+                reject(new Error('No active tab found'))
+            }
+        })
+    })
+}
+
+// 获取属性视图的字段定义
+async function getAVFields(avID) {
+    const ipElement = document.getElementById('ip')
+    const tokenElement = document.getElementById('token')
+
+    let base = (ipElement.value || '').trim()
+    if (!base) base = 'http://127.0.0.1:6806'
+    if (!/^https?:\/\//i.test(base)) base = 'http://' + base
+    while (base.endsWith('/')) base = base.slice(0, -1)
+
+    console.log('getAVFields - URL:', base, 'avID:', avID, 'token:', tokenElement.value ? 'set' : 'empty')
+
+    const response = await fetch(base + '/api/av/getAttributeView', {
+        method: 'POST',
+        headers: {
+            'Authorization': 'Token ' + tokenElement.value,
+            'Content-Type': 'application/json; charset=UTF-8',
+        },
+        body: JSON.stringify({ id: avID })
+    })
+
+    console.log('getAVFields - response status:', response.status)
+
+    const data = await response.json()
+    console.log('getAVFields - response data:', data)
+    if (data.code !== 0) {
+        throw new Error(data.msg || 'API error')
+    }
+
+    return data.data?.av?.keyValues || []
+}
+
+// 渲染字段编辑表单
+function renderAVFieldsForm(fields, tabInfo) {
+    const form = document.getElementById('avFieldsForm')
+    form.innerHTML = ''
+    console.log('renderAVFieldsForm - fields count:', fields.length)
+    console.log('renderAVFieldsForm - fields:', JSON.stringify(fields.map(f => ({ name: f.key?.name, type: f.key?.type, id: f.key?.id }))))
+
+    fields.forEach((field, index) => {
+        const key = field.key
+        const keyID = key.id
+        const keyName = key.name || `Field ${index + 1}`
+        const keyType = key.type
+
+        const fieldDiv = document.createElement('div')
+        fieldDiv.style.marginBottom = '12px'
+
+        const label = document.createElement('label')
+        label.className = 'b3-label'
+        label.textContent = keyName
+        label.style.display = 'block'
+        label.style.marginBottom = '4px'
+        fieldDiv.appendChild(label)
+
+        let inputElement = null
+
+        switch (keyType) {
+            case 'block':
+                inputElement = document.createElement('input')
+                inputElement.type = 'text'
+                inputElement.className = 'b3-text-field'
+                inputElement.style.width = '100%'
+                inputElement.value = tabInfo.title
+                inputElement.placeholder = '网页标题'
+                inputElement.dataset.keyID = keyID
+                inputElement.dataset.keyType = 'block'
+                break
+
+            case 'text':
+            case 'url':
+            case 'email':
+            case 'phone':
+                inputElement = document.createElement('input')
+                inputElement.type = 'text'
+                inputElement.className = 'b3-text-field'
+                inputElement.style.width = '100%'
+                inputElement.dataset.keyID = keyID
+                inputElement.dataset.keyType = keyType
+                if (keyType === 'url') {
+                    inputElement.value = tabInfo.url
+                    inputElement.placeholder = 'URL'
+                }
+                break
+
+            case 'number':
+                inputElement = document.createElement('input')
+                inputElement.type = 'number'
+                inputElement.className = 'b3-text-field'
+                inputElement.style.width = '100%'
+                inputElement.dataset.keyID = keyID
+                inputElement.dataset.keyType = keyType
+                break
+
+            case 'date':
+                inputElement = document.createElement('input')
+                inputElement.type = 'datetime-local'
+                inputElement.className = 'b3-text-field'
+                inputElement.style.width = '100%'
+                inputElement.dataset.keyID = keyID
+                inputElement.dataset.keyType = keyType
+                break
+
+            case 'checkbox':
+                inputElement = document.createElement('input')
+                inputElement.type = 'checkbox'
+                inputElement.id = 'checkbox_' + keyID
+                inputElement.style.width = 'auto'
+                inputElement.dataset.keyID = keyID
+                inputElement.dataset.keyType = keyType
+                const checkboxWrapper = document.createElement('div')
+                checkboxWrapper.appendChild(inputElement)
+                const checkboxLabel = document.createElement('label')
+                checkboxLabel.setAttribute('for', 'checkbox_' + keyID)
+                checkboxLabel.style.marginLeft = '8px'
+                checkboxLabel.style.cursor = 'pointer'
+                checkboxWrapper.appendChild(checkboxLabel)
+                fieldDiv.appendChild(label)
+                fieldDiv.appendChild(checkboxWrapper)
+                form.appendChild(fieldDiv)
+                return
+
+            case 'select':
+                inputElement = document.createElement('select')
+                inputElement.className = 'b3-select'
+                inputElement.style.width = '100%'
+                inputElement.dataset.keyID = keyID
+                inputElement.dataset.keyType = keyType
+
+                const emptyOption = document.createElement('option')
+                emptyOption.value = ''
+                emptyOption.textContent = '-- 选择 --'
+                inputElement.appendChild(emptyOption)
+
+                if (key.options && Array.isArray(key.options)) {
+                    key.options.forEach(opt => {
+                        const optData = typeof opt === 'object' ? opt : { name: opt, color: '1' }
+                        const option = document.createElement('option')
+                        option.value = optData.name || optData
+                        option.textContent = optData.name || optData
+                        if (optData.color) {
+                            option.dataset.color = optData.color
+                        }
+                        inputElement.appendChild(option)
+                    })
+                }
+                break
+
+            case 'mSelect':
+                const mSelectContainer = document.createElement('div')
+                mSelectContainer.style.border = '1px solid var(--b3-border-color)'
+                mSelectContainer.style.borderRadius = '6px'
+                mSelectContainer.style.padding = '8px'
+                mSelectContainer.style.maxHeight = '120px'
+                mSelectContainer.style.overflowY = 'auto'
+
+                if (key.options && Array.isArray(key.options)) {
+                    key.options.forEach(opt => {
+                        const optData = typeof opt === 'object' ? opt : { name: opt, color: '1' }
+                        const optName = optData.name || optData
+                        const optColor = optData.color || '1'
+                        const optWrapper = document.createElement('label')
+                        optWrapper.style.display = 'flex'
+                        optWrapper.style.alignItems = 'center'
+                        optWrapper.style.marginBottom = '4px'
+                        optWrapper.style.cursor = 'pointer'
+
+                        const checkbox = document.createElement('input')
+                        checkbox.type = 'checkbox'
+                        checkbox.value = optName
+                        checkbox.dataset.keyID = keyID
+                        checkbox.dataset.keyType = keyType
+                        checkbox.dataset.optColor = optColor
+                        checkbox.style.marginRight = '8px'
+
+                        const optLabel = document.createElement('span')
+                        optLabel.textContent = optName
+
+                        optWrapper.appendChild(checkbox)
+                        optWrapper.appendChild(optLabel)
+                        mSelectContainer.appendChild(optWrapper)
+                    })
+                }
+
+                fieldDiv.appendChild(label)
+                fieldDiv.appendChild(mSelectContainer)
+                form.appendChild(fieldDiv)
+                return
+
+            default:
+                inputElement = document.createElement('input')
+                inputElement.type = 'text'
+                inputElement.className = 'b3-text-field'
+                inputElement.style.width = '100%'
+                inputElement.dataset.keyID = keyID
+                inputElement.dataset.keyType = keyType
+        }
+
+        if (inputElement) {
+            fieldDiv.appendChild(inputElement)
+        }
+
+        form.appendChild(fieldDiv)
+    })
+}
+
+// 保存到数据库
+async function saveToAV() {
+    const ipElement = document.getElementById('ip')
+    const tokenElement = document.getElementById('token')
+    const databaseDisplay = document.getElementById('saveToAVDatabaseDisplay')
+    const saveToAVMsg = document.getElementById('saveToAVMsg')
+
+    const avID = databaseDisplay.dataset.selectedId
+    if (!avID) {
+        saveToAVMsg.textContent = '请先选择一个收藏数据库'
+        saveToAVMsg.style.color = 'var(--b3-theme-error)'
+        saveToAVMsg.style.display = 'block'
+        return
+    }
+
+    let base = (ipElement.value || '').trim()
+    if (!base) base = 'http://127.0.0.1:6806'
+    if (!/^https?:\/\//i.test(base)) base = 'http://' + base
+    while (base.endsWith('/')) base = base.slice(0, -1)
+
+    const blocksValues = [[]]
+
+    const textInputs = document.querySelectorAll('#avFieldsForm input[data-key-i-d], #avFieldsForm select[data-key-i-d]')
+    console.log('saveToAV - found textInputs count:', textInputs.length)
+    textInputs.forEach(input => {
+        const keyID = input.dataset.keyID
+        const keyType = input.dataset.keyType
+        console.log('saveToAV - processing input keyID:', keyID, 'keyType:', keyType, 'value:', input.value)
+        if (!keyID) return
+        // mSelect 由单独的 checkbox 处理
+        if (keyType === 'mSelect') return
+
+        let valueObj = null
+
+        switch (keyType) {
+            case 'block':
+                if (input.value.trim()) {
+                    valueObj = {
+                        keyID: keyID,
+                        type: 'block',
+                        block: { content: input.value.trim() }
+                    }
+                }
+                break
+            case 'text':
+                if (input.value.trim()) {
+                    valueObj = {
+                        keyID: keyID,
+                        type: 'text',
+                        text: { content: input.value.trim() }
+                    }
+                }
+                break
+            case 'url':
+                if (input.value.trim()) {
+                    valueObj = {
+                        keyID: keyID,
+                        type: 'url',
+                        url: { content: input.value.trim() }
+                    }
+                }
+                break
+            case 'email':
+                if (input.value.trim()) {
+                    valueObj = {
+                        keyID: keyID,
+                        type: 'email',
+                        email: { content: input.value.trim() }
+                    }
+                }
+                break
+            case 'phone':
+                if (input.value.trim()) {
+                    valueObj = {
+                        keyID: keyID,
+                        type: 'phone',
+                        phone: { content: input.value.trim() }
+                    }
+                }
+                break
+            case 'number':
+                if (input.value !== '') {
+                    valueObj = {
+                        keyID: keyID,
+                        type: 'number',
+                        number: { content: parseFloat(input.value) || 0 }
+                    }
+                }
+                break
+            case 'date':
+                if (input.value) {
+                    const timestamp = new Date(input.value).getTime()
+                    valueObj = {
+                        keyID: keyID,
+                        type: 'date',
+                        date: { content: timestamp, isNotEmpty: true }
+                    }
+                }
+                break
+            case 'checkbox':
+                valueObj = {
+                    keyID: keyID,
+                    type: 'checkbox',
+                    checkbox: { checked: input.checked }
+                }
+                break
+            case 'select':
+                if (input.value) {
+                    const selectedOption = input.options[input.selectedIndex]
+                    const color = selectedOption.dataset.color || '1'
+                    valueObj = {
+                        keyID: keyID,
+                        type: 'select',
+                        select: { content: input.value, color: color }
+                    }
+                }
+                break
+        }
+
+        if (valueObj) {
+            blocksValues[0].push(valueObj)
+        }
+    })
+
+    const mSelectCheckboxes = document.querySelectorAll('#avFieldsForm input[data-key-i-d][data-key-type="mSelect"]')
+    const mSelectMap = {}
+    mSelectCheckboxes.forEach(cb => {
+        const keyID = cb.dataset.keyID
+        if (!mSelectMap[keyID]) {
+            mSelectMap[keyID] = []
+        }
+        if (cb.checked) {
+            mSelectMap[keyID].push({ content: cb.value, color: cb.dataset.optColor || '1' })
+        }
+    })
+
+    Object.entries(mSelectMap).forEach(([keyID, options]) => {
+        if (options.length > 0) {
+            blocksValues[0].push({
+                keyID: keyID,
+                type: 'mSelect',
+                mSelect: options
+            })
+        }
+    })
+
+    try {
+        console.log('saveToAV - avID:', avID, 'blocksValues:', blocksValues)
+        console.log('saveToAV - token:', tokenElement.value ? 'set' : 'empty')
+
+        const response = await fetch(base + '/api/av/appendAttributeViewDetachedBlocksWithValues', {
+            method: 'POST',
+            headers: {
+                'Authorization': 'Token ' + tokenElement.value,
+                'Content-Type': 'application/json; charset=UTF-8',
+            },
+            body: JSON.stringify({
+                avID: avID,
+                blocksValues: blocksValues
+            })
+        })
+
+        console.log('saveToAV - response status:', response.status)
+        const data = await response.json()
+        console.log('saveToAV - response data:', data)
+
+        if (data.code !== 0) {
+            throw new Error(data.msg || 'Save failed')
+        }
+
+        saveToAVMsg.textContent = '收藏成功！'
+        saveToAVMsg.style.color = 'var(--b3-theme-success)'
+        saveToAVMsg.style.display = 'block'
+
+        setTimeout(() => {
+            document.getElementById('saveToAVModal').style.display = 'none'
+            saveToAVMsg.style.display = 'none'
+        }, 1500)
+
+    } catch (e) {
+        console.error('saveToAV error:', e)
+        saveToAVMsg.textContent = '保存失败：' + (e.message || 'Unknown error')
+        saveToAVMsg.style.color = 'var(--b3-theme-error)'
+        saveToAVMsg.style.display = 'block'
+    }
+}
+
+// 初始化收藏功能
+document.addEventListener('DOMContentLoaded', () => {
+    console.log('DOMContentLoaded fired - saveToAV init starting')
+    // 收藏网页按钮点击事件
+    const saveToAVBtn = document.getElementById('saveToAV')
+    console.log('saveToAV button found:', !!saveToAVBtn)
+    if (saveToAVBtn) {
+        saveToAVBtn.addEventListener('click', async () => {
+            console.log('saveToAV button clicked!')
+            const databaseDisplay = document.getElementById('saveToAVDatabaseDisplay')
+            const avID = databaseDisplay.dataset.selectedId
+
+            if (!avID) {
+                document.getElementById('log').textContent = '请先选择一个收藏数据库'
+                return
+            }
+
+            try {
+                const tabInfo = await getCurrentTabInfo()
+                const fields = await getAVFields(avID)
+                renderAVFieldsForm(fields, tabInfo)
+                document.getElementById('saveToAVModal').style.display = 'block'
+                document.getElementById('saveToAVMsg').style.display = 'none'
+            } catch (e) {
+                document.getElementById('log').textContent = '获取字段定义失败：' + (e.message || 'Unknown error')
+            }
+        })
+    }
+
+    // 关闭弹窗按钮
+    const closeBtn = document.getElementById('closeSaveToAV')
+    if (closeBtn) {
+        closeBtn.addEventListener('click', () => {
+            document.getElementById('saveToAVModal').style.display = 'none'
+        })
+    }
+
+    const cancelBtn = document.getElementById('cancelSaveToAV')
+    if (cancelBtn) {
+        cancelBtn.addEventListener('click', () => {
+            document.getElementById('saveToAVModal').style.display = 'none'
+        })
+    }
+
+    const confirmBtn = document.getElementById('confirmSaveToAV')
+    if (confirmBtn) {
+        confirmBtn.addEventListener('click', saveToAV)
+    }
+
+    const modal = document.getElementById('saveToAVModal')
+    if (modal) {
+        modal.addEventListener('click', (e) => {
+            if (e.target === modal) {
+                modal.style.display = 'none'
+            }
+        })
+    }
+})

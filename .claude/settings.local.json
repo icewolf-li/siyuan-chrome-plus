@@ -1,0 +1,19 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__MiniMax__web_search",
+      "WebFetch(domain:github.com)",
+      "WebFetch(domain:raw.githubusercontent.com)",
+      "mcp__MiniMax__understand_image",
+      "mcp__chrome-devtools__navigate_page",
+      "mcp__chrome-devtools__list_pages",
+      "Bash(node --check background.js)",
+      "Bash(node --check popup.js)",
+      "Bash(node --check background.js content.js)",
+      "Bash(git stash *)",
+      "Bash(git checkout *)",
+      "Bash(echo \"exit code: $?\")",
+      "Bash(curl -s \"http://127.0.0.1:6806/api/av/getAttributeView\" -H \"Authorization: Token \" -H \"Content-Type: application/json; charset=UTF-8\" -d '{\"id\":\"20260423011142-4qqdzs0\"}')"
+    ]
+  }
+}
