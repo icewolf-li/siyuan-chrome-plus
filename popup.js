@@ -1088,6 +1088,18 @@ function renderAVFieldsForm(fields, tabInfo) {
 
                 fieldDiv.appendChild(label)
                 fieldDiv.appendChild(mSelectContainer)
+
+                // 手动输入多选分类的输入框
+                const customInput = document.createElement('input')
+                customInput.type = 'text'
+                customInput.className = 'b3-text-field'
+                customInput.placeholder = '手动输入分类，用中英文逗号分隔'
+                customInput.style.width = '100%'
+                customInput.style.marginTop = '8px'
+                customInput.dataset.keyID = keyID
+                customInput.dataset.keyType = 'mSelectCustom'
+                fieldDiv.appendChild(customInput)
+
                 form.appendChild(fieldDiv)
                 return
 
@@ -1137,8 +1149,8 @@ async function saveToAV() {
         const keyType = input.dataset.keyType
         console.log('saveToAV - processing input keyID:', keyID, 'keyType:', keyType, 'value:', input.value)
         if (!keyID) return
-        // mSelect 由单独的 checkbox 处理
-        if (keyType === 'mSelect') return
+        // mSelect 由单独的 checkbox 和 input 处理
+        if (keyType === 'mSelect' || keyType === 'mSelectCustom') return
 
         let valueObj = null
 
@@ -1241,6 +1253,27 @@ async function saveToAV() {
         }
         if (cb.checked) {
             mSelectMap[keyID].push({ content: cb.value, color: cb.dataset.optColor || '1' })
+        }
+    })
+
+    const mSelectCustomInputs = document.querySelectorAll('#avFieldsForm input[data-key-i-d][data-key-type="mSelectCustom"]')
+    mSelectCustomInputs.forEach(input => {
+        const keyID = input.dataset.keyID
+        if (!keyID) return
+        if (!mSelectMap[keyID]) {
+            mSelectMap[keyID] = []
+        }
+        const val = input.value.trim()
+        if (val) {
+            const items = val.split(/[,，]/)
+            items.forEach(item => {
+                const trimmed = item.trim()
+                if (trimmed) {
+                    if (!mSelectMap[keyID].some(opt => opt.content === trimmed)) {
+                        mSelectMap[keyID].push({ content: trimmed, color: '1' })
+                    }
+                }
+            })
         }
     })
 
